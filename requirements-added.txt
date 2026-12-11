@@ -1,0 +1,7 @@
+# Additional Python packages installed for AquaLoop AI full-stack platform
+fastapi==0.167.0
+pyyaml==6.0.4
+openpyxl==3.1.5
+paho-mqtt==2.2.0
+pytest==9.2.0
+httpx==0.29.0

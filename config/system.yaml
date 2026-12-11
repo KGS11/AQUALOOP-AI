@@ -1,0 +1,72 @@
+# AquaLoop AI - System, Simulation, Treatment & Hardware Configuration
+
+system:
+  project_name: "AquaLoop AI"
+  subtitle: "Adaptive Water Recovery Intelligence for Data Centre Cooling Systems"
+  mode: "DATASET_SIMULATION"  # DATASET_SIMULATION | ESP32_LIVE
+  step_duration_minutes: 1.0  # Simulated time represented per record step
+  replay_interval_ms: 1200
+  replay_speed: 1.0
+
+cooling_baseline:
+  # All values below are SIMULATED baseline assumptions for a small demo data-centre rack cluster
+  heat_load_kw: 450.0
+  circulating_flow_lpm: 600.0
+  evaporation_rate_lpm: 14.0      # Evaporative loss (cannot be recovered)
+  drift_loss_lpm: 0.5             # Cooling-tower drift loss
+  blowdown_flow_lpm: 10.0         # Eligible blowdown stream when flow sensor is absent (labelled SIMULATED)
+  baseline_freshwater_makeup_lpm: 24.5  # evaporation + drift + blowdown with zero recovery
+  mass_balance_tolerance_l: 0.5
+
+tanks:
+  cooling_basin:
+    capacity_l: 2000.0
+    initial_l: 1400.0
+    high_limit_pct: 92.0
+    low_limit_pct: 15.0
+  collection_tank:
+    capacity_l: 1000.0
+    initial_l: 420.0
+    high_limit_pct: 90.0
+    low_limit_pct: 10.0
+  treatment_tank:
+    capacity_l: 1000.0
+    initial_l: 180.0
+    high_limit_pct: 90.0
+    low_limit_pct: 5.0
+  reuse_tank:
+    capacity_l: 1200.0
+    initial_l: 300.0
+    high_limit_pct: 92.0
+    low_limit_pct: 5.0
+  reject_tank:
+    capacity_l: 1000.0
+    initial_l: 120.0
+    high_limit_pct: 90.0
+    low_limit_pct: 5.0
+
+treatment:
+  # Separate modelling of particle filtration vs RO desalination
+  filtration_enabled: true
+  filtration_turbidity_reduction_pct: 80.0
+  filtration_tds_reduction_pct: 0.0      # Scientific rule: particle filtration does NOT remove dissolved salts
+  ro_enabled: true
+  ro_tds_reduction_pct: 72.0             # RO reduces dissolved solids
+  ro_recovery_ratio: 0.75                # 75% permeate to treated holding tank, 25% concentrate reject stream
+  treatment_duration_steps: 2
+  specific_energy_kwh_per_m3: 1.4        # Optional configured energy model input; set null to display "inputs missing"
+  force_retest_fail: false               # Demo toggle to demonstrate failed post-treatment retest -> REJECT
+
+interlocks:
+  transition_delay_ms: 400
+  max_valve_open_seconds: 3600
+
+hardware:
+  # Physical relay actuation is ALWAYS DISABLED by default for safety
+  physical_relay_control_enabled: false
+  relay_confirmation_required: true
+  api_token: ""                          # Optional bearer/header token for POST /api/ingest
+  mqtt_enabled: false
+  mqtt_broker_host: "127.0.0.1"
+  mqtt_broker_port: 1883
+  mqtt_topic: "aqualoop/+/telemetry"

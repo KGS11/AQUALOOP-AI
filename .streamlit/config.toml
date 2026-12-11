@@ -1,0 +1,6 @@
+[server]
+port = 8501
+runOnSave = true
+
+[browser]
+gatherUsageStats = false

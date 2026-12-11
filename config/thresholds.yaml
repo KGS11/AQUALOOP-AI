@@ -1,0 +1,103 @@
+# AquaLoop AI - Illustrative Demo Thresholds
+# WARNING: These values are ILLUSTRATIVE DEMO THRESHOLDS ONLY.
+# They are NOT an industry standard and MUST NOT be treated as drinking-water limits
+# or universal data-centre cooling-water specifications.
+# Cooling-water requirements depend on the specific cooling loop, metallurgy,
+# water-treatment programme, and intended reuse.
+
+metadata:
+  label: "ILLUSTRATIVE DEMO THRESHOLDS — NOT AN INDUSTRY STANDARD"
+  warning: "Cooling-water limits depend on specific system metallurgy, treatment chemistry, and reuse application. Do not use drinking-water standards as cooling-water limits."
+  version: "1.0-demo"
+
+parameters:
+  tds_ppm:
+    display_name: "Total Dissolved Solids (TDS)"
+    unit: "ppm"
+    required_for_reuse: true
+    reuse_max: 450.0
+    treat_max: 1200.0
+    plausible_min: 0.0
+    plausible_max: 10000.0
+    max_rate_of_change_per_step: 600.0
+    stuck_window: 8
+    note: "Illustrative demo threshold only. TDS alone cannot establish cooling-water suitability."
+
+  water_temp_c:
+    display_name: "Water Temperature"
+    unit: "°C"
+    required_for_reuse: true
+    reuse_min: 5.0
+    reuse_max: 35.0
+    treat_max: 45.0
+    plausible_min: 0.0
+    plausible_max: 90.0
+    max_rate_of_change_per_step: 15.0
+    stuck_window: 10
+    note: "Illustrative demo threshold only."
+
+  ambient_temp_c:
+    display_name: "Ambient Air Temperature"
+    unit: "°C"
+    required_for_reuse: false
+    plausible_min: -10.0
+    plausible_max: 65.0
+    max_rate_of_change_per_step: 10.0
+    stuck_window: 12
+    note: "Context measurement from physical DHT11 module."
+
+  relative_humidity_pct:
+    display_name: "Relative Humidity"
+    unit: "%"
+    required_for_reuse: false
+    plausible_min: 0.0
+    plausible_max: 100.0
+    max_rate_of_change_per_step: 30.0
+    stuck_window: 12
+    note: "Context measurement from physical DHT11 module."
+
+  ph:
+    display_name: "pH (Analog Probe — Proposed Physical)"
+    unit: "pH"
+    required_for_reuse: true
+    reuse_min: 6.5
+    reuse_max: 8.5
+    treat_min: 5.5
+    treat_max: 9.5
+    plausible_min: 0.0
+    plausible_max: 14.0
+    max_rate_of_change_per_step: 2.5
+    stuck_window: 10
+    adc_pin: "GPIO35 (ADC1_CH7)"
+    require_calibration_for_reuse: true
+    note: "Proposed additional physical analog pH sensor (BNC probe + signal module). Verify output voltage <= 3.3V before connecting to ESP32 ADC1."
+
+  turbidity_ntu:
+    display_name: "Turbidity"
+    unit: "NTU"
+    required_for_reuse: false
+    reuse_max: 5.0
+    treat_max: 25.0
+    plausible_min: 0.0
+    plausible_max: 1000.0
+    max_rate_of_change_per_step: 50.0
+    stuck_window: 10
+    note: "Optional / virtual sensor (no physical turbidity sensor owned)."
+
+  flow_lpm:
+    display_name: "Blowdown Flow Rate"
+    unit: "L/min"
+    required_for_reuse: false
+    plausible_min: 0.0
+    plausible_max: 5000.0
+    max_rate_of_change_per_step: 500.0
+    stuck_window: 10
+    note: "Optional / virtual sensor (no physical flow meter owned). When missing, simulated baseline flow is used and labelled SIMULATED."
+
+policy:
+  missing_required_action: "AMBER"   # AMBER (treat/retest/hold) or RED (reject/isolate) - NEVER GREEN
+  failed_required_action: "RED"      # RED or AMBER - NEVER GREEN
+  suspect_sensor_action: "AMBER"     # AMBER - never auto-approve GREEN
+  anomaly_action: "AMBER"            # AMBER or RED when anomaly detected
+  ml_caution_margin_pct: 12.0        # If predicted TDS rises within 12% of reuse_max, ML adds caution -> AMBER
+  stale_timeout_seconds: 300.0

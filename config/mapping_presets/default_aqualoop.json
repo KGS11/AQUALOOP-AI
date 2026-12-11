@@ -1,0 +1,14 @@
+{
+  "name": "Default AquaLoop CSV",
+  "mapping": {
+    "timestamp": "timestamp",
+    "tds_ppm": "tds_ppm",
+    "water_temp_c": "water_temp_c",
+    "ambient_temp_c": "ambient_temp_c",
+    "relative_humidity_pct": "relative_humidity_pct",
+    "ph": "ph",
+    "turbidity_ntu": "turbidity_ntu",
+    "flow_lpm": "flow_lpm",
+    "water_source": "water_source"
+  }
+}
