@@ -250,5 +250,14 @@ def test_api_scenarios_dataset_upload_replay_and_mode_b():
         assert csv_resp.status_code == 200
         assert "record_id" in csv_resp.text
 
+        # 4. Interactive What-If endpoint (live slider & fault simulation)
+        wi_ok = client.post("/api/what-if", json={"tds_ppm": 300.0, "ph": 7.4, "water_temp_c": 24.0}).json()
+        assert wi_ok["decision"]["decision_code"] == "ROUTE_A_REUSE"
+        assert wi_ok["valves"]["reuse_valve"]["state"] == "OPEN"
+
+        wi_hold = client.post("/api/what-if", json={"tds_ppm": 300.0, "ph": None, "water_temp_c": 24.0}).json()
+        assert wi_hold["decision"]["decision_code"] == "HOLD_FOR_VALIDATION"
+        assert wi_hold["valves"]["reuse_valve"]["state"] == "CLOSED"
+
         # Restore synthetic demo dataset after test
         client.post("/api/replay/load-synthetic")

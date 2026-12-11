@@ -34,7 +34,7 @@ export function decisionBadge(outcome: string, route = ""): string {
   const text = route ? `${outcome} — ${route}` : outcome;
   if (outcome === "GREEN") return `<span class="badge badge-green">${esc(text)}</span>`;
   if (outcome === "AMBER") return `<span class="badge badge-amber">${esc(text)}</span>`;
-  if (outcome === "HOLD") return `<span class="badge" style="background:rgba(168,85,247,0.22);color:#e9d5ff;border:1px solid #a855f7">${esc(text)}</span>`;
+  if (outcome === "HOLD") return `<span class="badge badge-hold">${esc(text)}</span>`;
   return `<span class="badge badge-red">${esc(text)}</span>`;
 }
 
@@ -50,16 +50,27 @@ export function hwTypeBadge(hwType: string): string {
 
 export function renderDecisionGatewayPanel(s: SimulationState): string {
   const g = s.gateway;
-  const cls =
+  const stateCls =
+    s.decision.outcome === "GREEN"
+      ? "state-green"
+      : s.decision.outcome === "AMBER"
+      ? "state-amber"
+      : s.decision.outcome === "HOLD"
+      ? "state-hold"
+      : "state-red";
+  const bannerCls =
     s.decision.outcome === "GREEN"
       ? "banner-green"
       : s.decision.outcome === "AMBER"
       ? "banner-amber"
+      : s.decision.outcome === "HOLD"
+      ? "banner-violet"
       : "banner-red";
+
   return `
-    <div class="card" style="border-color:${s.decision.outcome === "HOLD" ? "#a855f7" : s.decision.outcome === "GREEN" ? "#22c55e" : s.decision.outcome === "AMBER" ? "#f59e0b" : "#ef4444"};margin-bottom:12px">
+    <div class="card card-gateway ${stateCls}">
       <h3>
-        <span>🛡️ AQUALOOP AI DECISION GATEWAY</span>
+        <span>AQUALOOP AI DECISION GATEWAY</span>
         <span>${decisionBadge(s.decision.outcome, g.decision_code)} <span class="badge ${g.authorisation_status === "AUTHORISED" ? "badge-green" : "badge-red"}">${esc(g.authorisation_status)}</span></span>
       </h3>
       <div class="grid grid-4" style="margin-bottom:8px;gap:8px">
@@ -72,7 +83,7 @@ export function renderDecisionGatewayPanel(s: SimulationState): string {
         <div class="muted">Collection tank: <strong>${g.collection_tank_held ? "HELD / ISOLATED" : "ROUTING AUTHORISED"}</strong></div>
         <div class="muted">Valves: Reuse <strong>${esc(g.reuse_valve_status)}</strong> · Treat <strong>${esc(g.treatment_valve_status)}</strong> · Reject <strong>${esc(g.reject_valve_status)}</strong></div>
       </div>
-      <div class="banner ${cls}" style="margin-bottom:0">
+      <div class="banner ${bannerCls}" style="margin-bottom:0">
         <div>
           <div style="font-weight:700">DECISION: ${esc(g.decision_label)}</div>
           <div class="muted" style="margin-top:3px">${esc(g.explanation)}</div>

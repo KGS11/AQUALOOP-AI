@@ -10,7 +10,7 @@ const STANDARD_FIELDS: Array<[string, string]> = [
   ["water_temp_c", "Water Temperature (°C)"],
   ["ambient_temp_c", "Ambient Temperature (°C)"],
   ["relative_humidity_pct", "Relative Humidity (%)"],
-  ["ph", "pH (optional/virtual)"],
+  ["ph", "pH (Analog Probe — Proposed Physical)"],
   ["turbidity_ntu", "Turbidity NTU (optional/virtual)"],
   ["flow_lpm", "Flow Rate L/min (optional/virtual)"],
   ["water_source", "Water Source (optional)"],
@@ -47,11 +47,11 @@ export function renderDatasetPage(s: SimulationState, ctx: DatasetUIContext): st
         <div class="muted">Dataset: <strong>${esc(rep.dataset_name)}</strong> · Record <strong>${rep.current_index} / ${rep.total_records}</strong> (${pct}%)</div>
         <input type="range" id="replay-scrubber" min="0" max="${Math.max(0, rep.total_records - 1)}" value="${Math.max(0, rep.current_index - 1)}" style="width:100%;margin:8px 0" />
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-          <button class="btn btn-green btn-sm" data-replay="start">▶ Start</button>
-          <button class="btn btn-amber btn-sm" data-replay="pause">⏸ Pause</button>
-          <button class="btn btn-sm" data-replay="prev">⏮ Prev</button>
-          <button class="btn btn-sm" data-replay="next">⏭ Next</button>
-          <button class="btn btn-sm" data-replay="reset">↺ Reset</button>
+          <button class="btn btn-green btn-sm" data-replay="start">Start</button>
+          <button class="btn btn-amber btn-sm" data-replay="pause">Pause</button>
+          <button class="btn btn-sm" data-replay="prev">Prev</button>
+          <button class="btn btn-sm" data-replay="next">Next</button>
+          <button class="btn btn-sm" data-replay="reset">Reset</button>
           <label class="muted">Speed:</label>
           <select id="replay-speed-select">
             ${[0.25, 0.5, 1, 2, 5, 10, 25, 50]
@@ -153,6 +153,7 @@ export function renderLogsPage(logs: any[], filter: string): string {
             <option value="GREEN" ${filter === "GREEN" ? "selected" : ""}>GREEN — Reuse</option>
             <option value="AMBER" ${filter === "AMBER" ? "selected" : ""}>AMBER — Treat</option>
             <option value="RED" ${filter === "RED" ? "selected" : ""}>RED — Reject</option>
+            <option value="HOLD" ${filter === "HOLD" ? "selected" : ""}>HOLD — Validation Hold</option>
           </select>
           <button class="btn btn-sm" id="btn-refresh-logs">Refresh</button>
           <a class="btn btn-primary btn-sm" href="/api/logs/export.csv" download="aqualoop_decision_logs.csv" style="text-decoration:none">Export CSV</a>
@@ -160,22 +161,27 @@ export function renderLogsPage(logs: any[], filter: string): string {
       </h3>
       <div style="overflow:auto;max-height:72vh">
         <table>
-          <tr><th>ID</th><th>Timestamp</th><th>Record</th><th>Provenance</th><th>TDS</th><th>Temp</th><th>Decision</th><th>Explanation</th></tr>
-          ${logs
-            .map(
-              (l) => `
+          <tr><th>ID</th><th>Timestamp</th><th>Record</th><th>Provenance</th><th>TDS</th><th>pH</th><th>Temp</th><th>Decision</th><th>Explanation</th></tr>
+          ${
+            logs.length === 0
+              ? `<tr><td colspan="9" class="muted" style="text-align:center;padding:18px">No decision records match the current filter.</td></tr>`
+              : logs
+                  .map(
+                    (l) => `
             <tr>
               <td>${l.id}</td>
               <td><code>${esc(String(l.timestamp).slice(0, 19))}</code></td>
               <td>${esc(l.record_id)}</td>
               <td>${provenanceBadge(l.provenance)}</td>
               <td>${l.tds_ppm === null ? "N/A" : l.tds_ppm}</td>
+              <td>${l.ph === null ? "N/A" : l.ph}</td>
               <td>${l.water_temp_c === null ? "N/A" : l.water_temp_c}</td>
               <td>${decisionBadge(l.decision, l.route)}</td>
               <td>${esc(l.explanation)}</td>
             </tr>`
-            )
-            .join("")}
+                  )
+                  .join("")
+          }
         </table>
       </div>
     </div>
@@ -264,8 +270,9 @@ export function renderHardwareConfigPage(s: SimulationState, thresholdsCfg: any)
   "ambient_temp_c": 26.1,
   "relative_humidity_pct": 54.0
 }</pre>
-        <div style="display:flex;gap:6px;margin-top:8px">
-          <button class="btn btn-green btn-sm" id="btn-sim-esp32">Send Test ESP32 Packet Now</button>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+          <button class="btn btn-green btn-sm" id="btn-sim-esp32">Send Test ESP32 Packet</button>
+          <span id="esp32-sim-status" class="muted"></span>
         </div>
         <div class="muted" style="margin-top:6px">Or run <code>python hardware/simulate_esp32.py</code> from the project folder.</div>
       </div>
@@ -273,11 +280,13 @@ export function renderHardwareConfigPage(s: SimulationState, thresholdsCfg: any)
   `;
 }
 
-export async function sendTestEsp32Packet(): Promise<void> {
-  await api.post("/api/ingest", {
+export async function sendTestEsp32Packet(): Promise<{ decision: string; route: string }> {
+  return api.post<{ decision: string; route: string }>("/api/ingest", {
     device_id: "esp32-ui-test",
     tds_ppm: 335.4,
     water_temp_c: 24.6,
+    ph: 7.35,
+    ph_voltage_v: 1.588,
     ambient_temp_c: 25.8,
     relative_humidity_pct: 53.0,
   });

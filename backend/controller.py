@@ -495,6 +495,39 @@ class AquaLoopController:
             await self.broadcast_state()
             return self.state
 
+    async def apply_what_if(
+        self,
+        tds_ppm: Optional[float],
+        ph: Optional[float],
+        water_temp_c: Optional[float],
+        ambient_temp_c: Optional[float],
+        relative_humidity_pct: Optional[float],
+        force_retest_fail: bool = False,
+    ) -> SimulationState:
+        rec = {
+            "record_id": f"whatif_{self.state.step_index + 1}",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "values": {
+                "tds_ppm": tds_ppm,
+                "water_temp_c": water_temp_c,
+                "ambient_temp_c": ambient_temp_c,
+                "relative_humidity_pct": relative_humidity_pct,
+                "ph": ph,
+                "turbidity_ntu": 2.2 if (tds_ppm is not None and tds_ppm <= 450) else 8.5,
+                "flow_lpm": 10.0,
+            },
+            "imputed_fields": [],
+            "water_source": "Interactive What-If Simulation",
+            "provenance": "SYNTHETIC DEMO",
+        }
+        async with self._lock:
+            self.state.replay.status = "PAUSED"
+            self.state.mode = "DATASET_SIMULATION"
+            self.validator.reset()
+            self._process_record_sync(rec, force_retest_fail_override=force_retest_fail, scenario_id="what_if")
+            await self.broadcast_state()
+            return self.state
+
     async def set_mode(self, mode: str) -> SimulationState:
         mode_u = mode.upper()
         if mode_u not in ("DATASET_SIMULATION", "ESP32_LIVE"):

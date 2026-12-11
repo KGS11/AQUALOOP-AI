@@ -116,6 +116,14 @@ export class AquaLoopDigitalTwin {
   private pipes: Record<string, PipeFlowVisual> = {};
   private pumps: Record<string, { rotor: THREE.Object3D; running: boolean; mat: THREE.MeshStandardMaterial }> = {};
   private dataPackets: Array<{ curve: THREE.CatmullRomCurve3; mesh: THREE.Mesh; t: number; speed: number }> = [];
+  private commandLinks: Record<
+    "REUSE" | "TREAT" | "REJECT",
+    {
+      wireMat: THREE.MeshStandardMaterial;
+      packets: Array<{ curve: THREE.CatmullRomCurve3; mesh: THREE.Mesh; t: number }>;
+      active: boolean;
+    }
+  > = {} as any;
   private sensorMats: Record<string, THREE.MeshStandardMaterial[]> = {
     tds_ppm: [],
     water_temp_c: [],
@@ -125,6 +133,10 @@ export class AquaLoopDigitalTwin {
   private aiCoreGlowMat!: THREE.MeshStandardMaterial;
   private aiCoreRing!: THREE.Mesh;
   private retestBeaconMat!: THREE.MeshStandardMaterial;
+  private collectionAlarmRingMat!: THREE.MeshStandardMaterial;
+  private hasActiveAlarm = false;
+  private alarmSeverity: "NONE" | "WARN" | "CRITICAL" = "NONE";
+  private upAxis = new THREE.Vector3(0, 1, 0);
   private relay2Leds: THREE.MeshStandardMaterial[] = [];
   private relay1Leds: THREE.MeshStandardMaterial[] = [];
   private tdsLabelEl!: HTMLElement;
@@ -135,19 +147,20 @@ export class AquaLoopDigitalTwin {
   private collectionLabelEl!: HTMLElement;
 
   private onPick: (spec: HardwareSpec | null) => void;
+  private resizeObserver: ResizeObserver | null = null;
 
   constructor(container: HTMLElement, onPick: (spec: HardwareSpec | null) => void) {
     this.container = container;
     this.onPick = onPick;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x08101d);
-    this.scene.fog = new THREE.FogExp2(0x08101d, 0.008);
+    this.scene.background = new THREE.Color(0xfce7ef);
+    this.scene.fog = new THREE.FogExp2(0xfce7ef, 0.0055);
 
     const w = Math.max(container.clientWidth, 320);
     const h = Math.max(container.clientHeight, 240);
 
-    this.camera = new THREE.PerspectiveCamera(44, w / h, 0.1, 240);
+    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 240);
     this.camera.position.copy(this.camGoalPos);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -156,7 +169,7 @@ export class AquaLoopDigitalTwin {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.08;
     container.appendChild(this.renderer.domElement);
 
     this.labelRenderer = new CSS2DRenderer();
@@ -194,43 +207,108 @@ export class AquaLoopDigitalTwin {
 
     this.renderer.domElement.addEventListener("pointerdown", this.handlePointerDown);
     window.addEventListener("resize", this.handleResize);
+    if (typeof ResizeObserver !== "undefined") {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
+    requestAnimationFrame(() => this.handleResize());
     this.animate();
   }
 
   private buildLighting(): void {
-    this.scene.add(new THREE.HemisphereLight(0xcbe2ff, 0x162238, 0.95));
+    // Warm editorial studio daylight casting crisp soft shadows onto the cream/beige plant slab
+    this.scene.add(new THREE.HemisphereLight(0xfffaf0, 0x263e2d, 0.95));
 
-    const key = new THREE.DirectionalLight(0xffffff, 1.35);
-    key.position.set(16, 28, 20);
+    const key = new THREE.DirectionalLight(0xfff8ea, 1.55);
+    key.position.set(22, 34, 18);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.camera.left = -32;
-    key.shadow.camera.right = 32;
-    key.shadow.camera.top = 26;
-    key.shadow.camera.bottom = -26;
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.bias = -0.0005;
+    key.shadow.camera.left = -36;
+    key.shadow.camera.right = 36;
+    key.shadow.camera.top = 28;
+    key.shadow.camera.bottom = -28;
     this.scene.add(key);
 
-    const rim = new THREE.PointLight(0x38bdf8, 0.9, 45);
-    rim.position.set(2, 9, 10);
-    this.scene.add(rim);
-
-    const warm = new THREE.PointLight(0x22c55e, 0.45, 25);
-    warm.position.set(-4, 6, 6);
-    this.scene.add(warm);
+    const fill = new THREE.DirectionalLight(0xf1e6cc, 0.55);
+    fill.position.set(-20, 14, -14);
+    this.scene.add(fill);
   }
 
   private buildPlantGround(): void {
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(90, 56),
-      new THREE.MeshStandardMaterial({ color: 0x0d172a, roughness: 0.85, metalness: 0.15 })
+    // Soft light-pink surrounding plane
+    const outer = new THREE.Mesh(
+      new THREE.PlaneGeometry(180, 140),
+      new THREE.MeshStandardMaterial({ color: 0xfce7ef, roughness: 0.95 })
     );
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.plantGroup.add(floor);
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.y = -0.35;
+    this.plantGroup.add(outer);
 
-    const grid = new THREE.GridHelper(84, 56, 0x1e3a5f, 0x142238);
-    grid.position.y = 0.01;
-    this.plantGroup.add(grid);
+    // Elevated blush-rose plant slab (x: -25..28, z: -17..11)
+    const deckW = 54;
+    const deckD = 29;
+    const deckCx = 2.0;
+    const deckCz = -3.0;
+    const deck = new THREE.Mesh(
+      new THREE.BoxGeometry(deckW, 0.4, deckD),
+      new THREE.MeshStandardMaterial({ color: 0xf4cfe0, roughness: 0.88, metalness: 0.04 })
+    );
+    deck.position.set(deckCx, -0.2, deckCz);
+    deck.receiveShadow = true;
+    this.plantGroup.add(deck);
+
+    // Deep moss-green curb edge
+    const curb = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(deckW + 0.04, 0.42, deckD + 0.04)),
+      new THREE.LineBasicMaterial({ color: 0x263e2d })
+    );
+    curb.position.copy(deck.position);
+    this.plantGroup.add(curb);
+
+    // Moss-green perimeter safety railings & posts (brand-consistent)
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x263e2d, roughness: 0.5, metalness: 0.25 });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x30372d, roughness: 0.6, metalness: 0.3 });
+    const xMin = deckCx - deckW / 2 + 0.35;
+    const xMax = deckCx + deckW / 2 - 0.35;
+    const zMin = deckCz - deckD / 2 + 0.35;
+    const zMax = deckCz + deckD / 2 - 0.35;
+
+    // Horizontal yellow safety rails along all 4 sides
+    for (const y of [0.35, 0.72]) {
+      const north = new THREE.Mesh(new THREE.BoxGeometry(deckW - 0.7, 0.045, 0.045), railMat);
+      north.position.set(deckCx, y, zMin);
+      this.plantGroup.add(north);
+      const south = north.clone();
+      south.position.z = zMax;
+      this.plantGroup.add(south);
+
+      const west = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, deckD - 0.7), railMat);
+      west.position.set(xMin, y, deckCz);
+      this.plantGroup.add(west);
+      const east = west.clone();
+      east.position.x = xMax;
+      this.plantGroup.add(east);
+    }
+
+    // Perimeter railing posts
+    const postGeo = new THREE.BoxGeometry(0.07, 0.8, 0.07);
+    for (let x = xMin; x <= xMax + 0.01; x += 4.2) {
+      for (const z of [zMin, zMax]) {
+        const p = new THREE.Mesh(postGeo, postMat);
+        p.position.set(x, 0.4, z);
+        p.castShadow = true;
+        this.plantGroup.add(p);
+      }
+    }
+    for (let z = zMin + 4.0; z < zMax - 1.0; z += 4.2) {
+      for (const x of [xMin, xMax]) {
+        const p = new THREE.Mesh(postGeo, postMat);
+        p.position.set(x, 0.4, z);
+        p.castShadow = true;
+        this.plantGroup.add(p);
+      }
+    }
   }
 
   private registerPickable(obj: THREE.Object3D, spec: HardwareSpec, isLab = false): void {
@@ -290,6 +368,33 @@ export class AquaLoopDigitalTwin {
     }
   }
 
+  /** Outbound AI Decision Gateway -> Valve Control Command Conduit with animated packets. */
+  private addCommandLink(route: "REUSE" | "TREAT" | "REJECT", points: THREE.Vector3[], color: number): void {
+    const curve = new THREE.CatmullRomCurve3(points);
+    const wireMat = new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.12,
+      transparent: true,
+      opacity: 0.22,
+      roughness: 0.35,
+    });
+    const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.055, 8, false), wireMat);
+    this.plantGroup.add(wire);
+
+    const packets: Array<{ curve: THREE.CatmullRomCurve3; mesh: THREE.Mesh; t: number }> = [];
+    const pktGeo = new THREE.OctahedronGeometry(0.16, 0);
+    const pktMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 });
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(pktGeo, pktMat);
+      m.visible = false;
+      this.plantGroup.add(m);
+      packets.push({ curve, mesh: m, t: i / 3 });
+    }
+
+    this.commandLinks[route] = { wireMat, packets, active: false };
+  }
+
   private createTransparentTank(
     id: string,
     radius: number,
@@ -333,17 +438,29 @@ export class AquaLoopDigitalTwin {
       g.add(rim);
     }
 
+    // Industrial dark-charcoal domed roof cap (matches ISA-101 silo aesthetic) except on open-top collection tank
+    if (id !== "collection_tank" && id !== "cooling_basin") {
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.02, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.42),
+        new THREE.MeshStandardMaterial({ color: 0x151921, roughness: 0.5, metalness: 0.35 })
+      );
+      dome.position.y = 0.32 + height - 0.12;
+      dome.castShadow = true;
+      g.add(dome);
+    }
+
     const maxWaterH = height - 0.2;
     const waterMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(radius - 0.1, radius - 0.1, 1, 28),
       new THREE.MeshStandardMaterial({
         color: waterColor,
         transparent: true,
-        opacity: 0.68,
-        roughness: 0.18,
-        metalness: 0.12,
+        opacity: 0.78,
+        roughness: 0.25,
+        metalness: 0.1,
       })
     );
+    waterMesh.castShadow = true;
     waterMesh.scale.y = maxWaterH * 0.45;
     waterMesh.position.y = 0.36 + (maxWaterH * 0.45) / 2;
     g.add(waterMesh);
@@ -369,6 +486,17 @@ export class AquaLoopDigitalTwin {
       stateKey: "tank:collection_tank",
     };
     this.createTransparentTank("collection_tank", 1.85, 3.6, 0x0ea5e9, new THREE.Vector3(-2.8, 0, 1.6), collSpec);
+    // ISA-101 status collar around Collection Tank (subtle during normal op; pulses on HOLD/alarm)
+    this.collectionAlarmRingMat = new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.25,
+    });
+    const alarmCollar = new THREE.Mesh(new THREE.TorusGeometry(1.96, 0.06, 10, 32), this.collectionAlarmRingMat);
+    alarmCollar.rotation.x = Math.PI / 2;
+    alarmCollar.position.set(-2.8, 0.42, 1.6);
+    this.plantGroup.add(alarmCollar);
+
     this.collectionLabelEl = this.addLeaderLabel(
       this.plantGroup,
       new THREE.Vector3(-2.8, 3.9, 1.6),
@@ -426,10 +554,10 @@ export class AquaLoopDigitalTwin {
       true
     );
 
-    // 4. Industrial Hardware Monitoring Bench immediately beside Collection Tank
+    // 4. Industrial Hardware Monitoring Bench immediately beside Collection Tank (Moss Green base + Warm Cream top)
     const bench = new THREE.Mesh(
       new THREE.BoxGeometry(6.8, 1.4, 3.8),
-      new THREE.MeshStandardMaterial({ color: 0x162238, metalness: 0.45, roughness: 0.5 })
+      new THREE.MeshStandardMaterial({ color: 0x263e2d, metalness: 0.25, roughness: 0.55 })
     );
     bench.position.set(2.5, 0.7, 2.2);
     bench.castShadow = true;
@@ -438,7 +566,7 @@ export class AquaLoopDigitalTwin {
 
     const benchTop = new THREE.Mesh(
       new THREE.BoxGeometry(6.95, 0.1, 3.95),
-      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35 })
+      new THREE.MeshStandardMaterial({ color: 0xfff2f7, metalness: 0.1, roughness: 0.45 })
     );
     benchTop.position.set(2.5, 1.43, 2.2);
     this.plantGroup.add(benchTop);
@@ -624,6 +752,35 @@ export class AquaLoopDigitalTwin {
       new THREE.Vector3(5.6, 2.5, 2.1),
       new THREE.Vector3(6.95, 1.7, 2.0),
     ], 0x22d3ee, true);
+
+    // Outbound AI Decision Gateway -> Valve Command Conduits (shows which pipe AI commands to open!)
+    this.addCommandLink(
+      "REUSE",
+      [
+        new THREE.Vector3(8.4, 1.8, 1.1),
+        new THREE.Vector3(6.0, 2.8, -4.5),
+        new THREE.Vector3(0.8, 1.35, -8.3),
+      ],
+      0x22c55e
+    );
+    this.addCommandLink(
+      "TREAT",
+      [
+        new THREE.Vector3(8.4, 1.8, 1.1),
+        new THREE.Vector3(7.9, 2.5, -0.9),
+        new THREE.Vector3(7.0, 1.35, -3.0),
+      ],
+      0xf59e0b
+    );
+    this.addCommandLink(
+      "REJECT",
+      [
+        new THREE.Vector3(8.4, 1.8, 2.9),
+        new THREE.Vector3(7.2, 2.4, 4.8),
+        new THREE.Vector3(5.5, 1.15, 6.5),
+      ],
+      0xef4444
+    );
 
     // System-level summary label for View 2 only
     this.addLeaderLabel(
@@ -880,8 +1037,9 @@ export class AquaLoopDigitalTwin {
     });
     this.plantGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 44, 0.16, 10, false), tubeMat));
 
+    // Directional flow cones oriented tangent to the pipe curve for unmistakable flow direction
     const inst = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.13, 8, 8),
+      new THREE.ConeGeometry(0.14, 0.34, 8),
       new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.95 }),
       count
     );
@@ -1034,13 +1192,13 @@ export class AquaLoopDigitalTwin {
   private buildHardwareInspectionLab(): void {
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(42, 34),
-      new THREE.MeshStandardMaterial({ color: 0x0b1426, roughness: 0.75, metalness: 0.25 })
+      new THREE.MeshStandardMaterial({ color: 0xf4cfe0, roughness: 0.85, metalness: 0.05 })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.labGroup.add(floor);
 
-    const grid = new THREE.GridHelper(36, 24, 0x1e3a5f, 0x132036);
+    const grid = new THREE.GridHelper(36, 24, 0x263e2d, 0xe6b5c9);
     grid.position.y = 0.01;
     this.labGroup.add(grid);
 
@@ -1233,20 +1391,30 @@ export class AquaLoopDigitalTwin {
       }
     }
 
-    // 3. AI Decision Gateway Console & Decision colour
+    // 3. AI Decision Gateway Console & Decision colour (Moss Green, Tomato Orange, Warm Muted Hold)
     const decCol =
       state.decision.outcome === "GREEN"
-        ? 0x22c55e
+        ? 0x263e2d
         : state.decision.outcome === "AMBER"
-        ? 0xf59e0b
+        ? 0xf4512b
         : state.decision.outcome === "HOLD"
-        ? 0xa855f7
-        : 0xef4444;
+        ? 0x77715f
+        : 0xf4512b;
     this.aiCoreGlowMat.color.setHex(decCol);
     this.aiCoreGlowMat.emissive.setHex(decCol);
     if (this.aiLabelEl) {
       this.aiLabelEl.textContent = `AI DECISION GATEWAY → ${state.decision.decision_code}`;
     }
+
+    // 3b. ISA-101 Process Alarm State (drives subtle pulsing on affected 3D equipment)
+    const held = state.decision.outcome === "HOLD";
+    const red = state.decision.outcome === "RED";
+    const amber = state.decision.outcome === "AMBER";
+    this.hasActiveAlarm = held || red || state.ai.is_anomaly || state.treatment.retest_result === "FAIL";
+    this.alarmSeverity = held || red ? "CRITICAL" : amber || state.ai.is_anomaly ? "WARN" : "NONE";
+    const collarCol = held ? 0x77715f : red || amber ? 0xf4512b : 0x263e2d;
+    this.collectionAlarmRingMat.color.setHex(collarCol);
+    this.collectionAlarmRingMat.emissive.setHex(collarCol);
 
     // 4. Relay board indicator LEDs (reflect route logic while physical actuation stays disabled)
     if (this.relay2Leds.length >= 2) {
@@ -1278,7 +1446,20 @@ export class AquaLoopDigitalTwin {
     this.retestBeaconMat.color.setHex(rtCol);
     this.retestBeaconMat.emissive.setHex(rtCol);
 
-    // 6. Pipes (active ONLY on OPEN routes!)
+    // 6. Pipes (active ONLY on OPEN routes!) + Outbound AI Command Links (only active on authorised route!)
+    const activeRoute = state.decision.route;
+    for (const rKey of ["REUSE", "TREAT", "REJECT"] as const) {
+      const link = this.commandLinks[rKey];
+      if (!link) continue;
+      const isCmdActive = activeRoute === rKey && state.gateway.authorisation_status === "AUTHORISED";
+      link.active = isCmdActive;
+      link.wireMat.opacity = isCmdActive ? 0.88 : 0.15;
+      link.wireMat.emissiveIntensity = isCmdActive ? 0.85 : 0.08;
+      for (const p of link.packets) {
+        p.mesh.visible = isCmdActive;
+      }
+    }
+
     const fSpeed = Math.max(0.14, Math.min(0.8, (state.streams.blowdown_lpm || 10) / 28));
     this.setPipeFlow("cooling_hot", true, 0.34);
     this.setPipeFlow("cooling_cold", true, 0.34);
@@ -1379,6 +1560,16 @@ export class AquaLoopDigitalTwin {
         pkt.mesh.position.copy(pkt.curve.getPointAt(pkt.t));
       }
 
+      // Animate outbound AI Gateway -> Valve command packets along the authorised conduit
+      for (const link of Object.values(this.commandLinks)) {
+        if (!link.active) continue;
+        for (const p of link.packets) {
+          p.t = (p.t + dt * 0.55) % 1;
+          p.mesh.position.copy(p.curve.getPointAt(p.t));
+          p.mesh.rotation.y += dt * 4.0;
+        }
+      }
+
       for (const v of Object.values(this.valves)) {
         v.handleGroup.rotation.y += (v.targetAngle - v.handleGroup.rotation.y) * Math.min(1, dt * 8);
       }
@@ -1387,11 +1578,24 @@ export class AquaLoopDigitalTwin {
         if (p.running) p.rotor.rotation.y += dt * 7.5;
       }
 
+      // ISA-101 process-alarm glow on Gateway & Collection collar when abnormal state active
+      if (this.hasActiveAlarm) {
+        const pulse = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * (this.alarmSeverity === "CRITICAL" ? 4.2 : 2.2)));
+        this.aiCoreGlowMat.emissiveIntensity = pulse;
+        this.collectionAlarmRingMat.emissiveIntensity = pulse;
+      } else {
+        this.aiCoreGlowMat.emissiveIntensity = 0.65;
+        this.collectionAlarmRingMat.emissiveIntensity = 0.25;
+      }
+
       for (const pipe of Object.values(this.pipes)) {
         if (!pipe.active) continue;
         for (let i = 0; i < pipe.offsets.length; i++) {
           pipe.offsets[i] = (pipe.offsets[i] + dt * pipe.speed) % 1;
-          this.dummy.position.copy(pipe.curve.getPointAt(pipe.offsets[i]));
+          const pt = pipe.curve.getPointAt(pipe.offsets[i]);
+          const tan = pipe.curve.getTangentAt(pipe.offsets[i]).normalize();
+          this.dummy.position.copy(pt);
+          this.dummy.quaternion.setFromUnitVectors(this.upAxis, tan);
           this.dummy.scale.setScalar(this.lowGraphics ? 0.8 : 1.0);
           this.dummy.updateMatrix();
           pipe.particles.setMatrixAt(i, this.dummy.matrix);
@@ -1408,6 +1612,8 @@ export class AquaLoopDigitalTwin {
   public dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.animFrame);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.renderer.domElement.removeEventListener("pointerdown", this.handlePointerDown);
     window.removeEventListener("resize", this.handleResize);
     this.controls.dispose();

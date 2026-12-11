@@ -87,6 +87,15 @@ class PhCalibrationRequest(BaseModel):
     adc_pin: Optional[str] = None
 
 
+class WhatIfRequest(BaseModel):
+    tds_ppm: Optional[float] = 320.0
+    ph: Optional[float] = 7.4
+    water_temp_c: Optional[float] = 24.5
+    ambient_temp_c: Optional[float] = 25.0
+    relative_humidity_pct: Optional[float] = 52.0
+    force_retest_fail: bool = False
+
+
 class SystemConfigUpdateRequest(BaseModel):
     config: Dict[str, Any]
     confirm_relay_enable: bool = False
@@ -215,6 +224,20 @@ async def trigger_scenario(scenario_id: str) -> Dict[str, Any]:
         return (await controller.run_scenario(scenario_id)).model_dump()
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/what-if")
+async def what_if_simulation(req: WhatIfRequest) -> Dict[str, Any]:
+    return (
+        await controller.apply_what_if(
+            tds_ppm=req.tds_ppm,
+            ph=req.ph,
+            water_temp_c=req.water_temp_c,
+            ambient_temp_c=req.ambient_temp_c,
+            relative_humidity_pct=req.relative_humidity_pct,
+            force_retest_fail=req.force_retest_fail,
+        )
+    ).model_dump()
 
 
 # --- Operating Mode & ESP32 Live Ingest (Mode B) ---
